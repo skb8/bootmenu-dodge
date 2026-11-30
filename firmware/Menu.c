@@ -46,10 +46,15 @@ SystemInfo (VOID)
   UnicodeSPrint (Firmware, sizeof Firmware, L"UEFI %u.%02u", gST->Hdr.Revision >> 16,
                  gST->Hdr.Revision & 0xFFFF);
 
-  CONST CHAR16 *CONST Rows[] = { L"Back", L"OnePlus 13 (dodge)", L"Qualcomm SM8750", Slot, Firmware };
+  CONST CHAR16 *CONST Rows[] = {
+    L"Back", L"USB diagnostics", L"OnePlus 13 (dodge)", L"Qualcomm SM8750", Slot, Firmware
+  };
   UINTN Selection = 0;
   do {
     Selection = ChooseList (L"System information", Rows, ARRAY_SIZE (Rows), Selection);
+    if (Selection == 1) {
+      ShowUsbDiagnostics ();
+    }
   } while (Selection != 0 && Selection != MAX_UINTN);
 }
 

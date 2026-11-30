@@ -10,8 +10,10 @@
 #include <Library/PrintLib.h>
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Protocol/BlockIo.h>
 #include <Protocol/SimpleFileSystem.h>
 #include <Protocol/Usb2HostController.h>
+#include <Protocol/UsbIo.h>
 
 #define MAX_IMAGE_SIZE (128 * 1024 * 1024)
 #define MAX_DIR_ENTRIES 4096
@@ -40,6 +42,61 @@ OnUsb (EFI_HANDLE Handle)
     Path = NextDevicePathNode (Path);
   }
   return FALSE;
+}
+
+STATIC VOID
+ConnectUsb (VOID)
+{
+  DeviceBootManagerOnDemandConInConnect ();
+  EfiBootManagerConnectAll ();
+}
+
+STATIC VOID
+FormatUsbStage (CHAR16 *Line, UINTN LineSize, CONST CHAR16 *Label, EFI_GUID *Protocol, BOOLEAN UsbPathOnly)
+{
+  EFI_HANDLE *Handles;
+  UINTN HandleCount;
+  EFI_STATUS Status = gBS->LocateHandleBuffer (ByProtocol, Protocol, NULL, &HandleCount, &Handles);
+  if (Status == EFI_NOT_FOUND) {
+    UnicodeSPrint (Line, LineSize, L"%s: 0", Label);
+    return;
+  }
+  if (EFI_ERROR (Status)) {
+    UnicodeSPrint (Line, LineSize, L"%s: %r", Label, Status);
+    return;
+  }
+
+  UINT32 Count = 0;
+  for (UINTN Index = 0; Index < HandleCount; ++Index) {
+    if (!UsbPathOnly || OnUsb (Handles[Index])) {
+      ++Count;
+    }
+  }
+  FreePool (Handles);
+  UnicodeSPrint (Line, LineSize, L"%s: %u", Label, Count);
+}
+
+VOID
+ShowUsbDiagnostics (VOID)
+{
+  CHAR16 Host[96], Interfaces[96], Blocks[96], Volumes[96];
+  CONST CHAR16 *CONST Rows[] = { L"Back", L"Rescan USB", Host, Interfaces, Blocks, Volumes };
+  UINTN Selected = 0;
+
+  for (;;) {
+    ConnectUsb ();
+    FormatUsbStage (Host, sizeof Host, L"USB2 host controllers", &gEfiUsb2HcProtocolGuid, FALSE);
+    FormatUsbStage (Interfaces, sizeof Interfaces, L"USB I/O interfaces", &gEfiUsbIoProtocolGuid, FALSE);
+    FormatUsbStage (Blocks, sizeof Blocks, L"USB Block I/O handles", &gEfiBlockIoProtocolGuid, TRUE);
+    FormatUsbStage (Volumes, sizeof Volumes, L"USB FAT volumes", &gEfiSimpleFileSystemProtocolGuid, TRUE);
+
+    do {
+      Selected = ChooseList (L"USB diagnostics", Rows, ARRAY_SIZE (Rows), Selected);
+      if (Selected == 0 || Selected == MAX_UINTN) {
+        return;
+      }
+    } while (Selected != 1);
+  }
 }
 
 STATIC BOOLEAN
@@ -201,8 +258,7 @@ VOID
 BrowseUsb (VOID)
 {
   for (;;) {
-    DeviceBootManagerOnDemandConInConnect ();
-    EfiBootManagerConnectAll ();
+    ConnectUsb ();
     UINTN Count = 0;
     EFI_HANDLE *Handles = NULL;
     gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &Count, &Handles);

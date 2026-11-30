@@ -45,6 +45,7 @@
   gEfiSimpleFileSystemProtocolGuid
   gEfiSimpleTextInProtocolGuid
   gEfiUsb2HcProtocolGuid
+  gEfiUsbIoProtocolGuid
 
 [Guids]
   gEfiEndOfDxeEventGroupGuid

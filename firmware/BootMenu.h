@@ -14,6 +14,7 @@ UINTN ChooseListWithTimeout (CONST CHAR16 *Title, CONST CHAR16 *CONST *Labels, U
                             UINTN Selected, UINT32 TimeoutSeconds);
 
 VOID BrowseUsb (VOID);
+VOID ShowUsbDiagnostics (VOID);
 BOOLEAN OnUsb (EFI_HANDLE Handle);
 
 EFI_STATUS AndroidInit (VOID);

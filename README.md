@@ -33,7 +33,7 @@ sudo apt-get install -y build-essential clang llvm lld gcc-aarch64-linux-gnu \
 
 - **Boot recovery** загружает `recovery_a` или `recovery_b` текущего слота и при необходимости ищет раздел `recovery`. Если в образе recovery отсутствует ядро, меню использует ядро из соседнего `boot`.
 - **Boot temporary image from USB** показывает USB-тома FAT с каталогами и файлами `.img`. Поддерживаются Android boot header v3/v4 и ядра ARM64 в raw, gzip или legacy LZ4. Образ читается в память. Доступность флешки зависит от USB Host в UEFI. Для `dodge` Mu-Silicium сейчас помечает этот режим как неработающий. [Таблица поддержки Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium/blob/main/Status.md#oneplus-13)
-- **System information** показывает модель, SoC, версию UEFI и текущий слот.
+- **System information** показывает модель, SoC, версию UEFI и текущий слот. Пункт **USB diagnostics** показывает, сколько UEFI обнаружила USB2-контроллеров, USB-интерфейсов, USB-дескрипторов Block I/O и FAT-томов. Подключите флешку до входа в диагностику или выберите **Rescan USB** после подключения.
 - **Reboot / power off** открывает выбор действия с отдельным подтверждением.
 
 Загрузка Android и recovery зависит от параметров, которые передаёт штатный ABL конкретной прошивки. Сборка проверяет формат выходного образа. Работу на физическом OnePlus 13 нужно подтвердить отдельно.
