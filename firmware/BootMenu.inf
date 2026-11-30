@@ -11,6 +11,7 @@
   Menu.c
   Screen.c
   Usb.c
+  Ucsi.c
   Android.c
   Kernel.c
   EnterKernel.S

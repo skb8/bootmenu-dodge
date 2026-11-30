@@ -58,6 +58,10 @@ edit("build_uefi.py", [
 # Private Qualcomm interfaces are decoded only for the exact driver binaries reviewed.
 drivers = upstream / "Binaries/dodge/QcomPkg/Drivers"
 usb_abi = {
+    "DODGE_UCSI_ABI": (
+        "PmicGlinkDxe/PmicGlinkDxe.efi",
+        "3a7cb058a94df7a9d42a4135f5b7a0cf77547154547e4ddc3bf216ec746484dd",
+    ),
     "DODGE_USB_CONFIG_ABI": (
         "UsbConfigDxe/UsbConfigDxe.patched.efi",
         "2525db2fc1cd135e08921bb805e175f4809770b81257eafa6d804501396433fa",

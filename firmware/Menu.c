@@ -92,13 +92,15 @@ SystemInfo (VOID)
                  gST->Hdr.Revision & 0xFFFF);
 
   CONST CHAR16 *CONST Rows[] = {
-    L"Back", L"USB diagnostics", L"OnePlus 13 (dodge)", L"Qualcomm SM8750", Slot, Firmware
+    L"Back", L"USB diagnostics", L"UCSI experimental", L"OnePlus 13 (dodge)", L"Qualcomm SM8750", Slot, Firmware
   };
   UINTN Selection = 0;
   do {
     Selection = ChooseList (L"System information", Rows, ARRAY_SIZE (Rows), Selection);
     if (Selection == 1) {
       ShowUsbDiagnostics ();
+    } else if (Selection == 2) {
+      ShowUcsiDiagnostics ();
     }
   } while (Selection != 0 && Selection != MAX_UINTN);
 }
