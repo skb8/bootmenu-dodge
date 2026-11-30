@@ -48,6 +48,7 @@
   gEfiUsb2HcProtocolGuid
   gEfiUsbFunctionIoProtocolGuid
   gEfiUsbIoProtocolGuid
+  gQcomPmicPonProtocolGuid
 
 [Guids]
   gEfiEndOfDxeEventGroupGuid

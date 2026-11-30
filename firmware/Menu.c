@@ -10,9 +10,42 @@
 #include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Guid/EventGroup.h>
-#include <Protocol/EFIResetReason.h>
+#include <Protocol/EFIPmicPon.h>
 
-#define QCOM_RESET_TO_BOOTLOADER 0x02
+STATIC EFI_STATUS
+RebootToFastboot (VOID)
+{
+  EFI_QCOM_PMIC_PON_PROTOCOL *Pon;
+  EFI_STATUS Status = gBS->LocateProtocol (&gQcomPmicPonProtocolGuid, NULL, (VOID **)&Pon);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  if (Pon == NULL || Pon->Revision < PMIC_PON_REVISION) {
+    return EFI_INCOMPATIBLE_VERSION;
+  }
+
+  // On dodge, SOFT_SPARE is the SDAM restart_reason cell, which occupies bits 7:1.
+  CONST UINT8 ReasonMask = 0xFE;
+  CONST UINT8 BootloaderReason = 0x02 << 1;
+  UINT8 Previous;
+  Status = Pon->GetSpareReg (0, EFI_PM_PON_SOFT_SPARE, &Previous);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Status = Pon->SetSpareReg (0, EFI_PM_PON_SOFT_SPARE, BootloaderReason, ReasonMask);
+  if (!EFI_ERROR (Status)) {
+    UINT8 Readback;
+    Status = Pon->GetSpareReg (0, EFI_PM_PON_SOFT_SPARE, &Readback);
+    if (!EFI_ERROR (Status)) {
+      if ((Readback & ReasonMask) == BootloaderReason) {
+        gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+      }
+      Status = EFI_DEVICE_ERROR;
+    }
+  }
+  EFI_STATUS RestoreStatus = Pon->SetSpareReg (0, EFI_PM_PON_SOFT_SPARE, Previous, ReasonMask);
+  return EFI_ERROR (RestoreStatus) ? RestoreStatus : Status;
+}
 
 STATIC VOID
 PowerMenu (VOID)
@@ -35,16 +68,11 @@ PowerMenu (VOID)
     Selected = Action;
     if (ChooseList (Prompts[Action], Confirm, ARRAY_SIZE (Confirm), 0) == 1) {
       if (Action == Fastboot) {
-        // Match the reset data used by the stock ABL's reboot-bootloader command.
-        struct {
-          CHAR16 Label[ARRAY_SIZE (STR_RESET_PARAM)];
-          UINT8 Reason;
-        } ResetData = { STR_RESET_PARAM, QCOM_RESET_TO_BOOTLOADER };
-        gRT->ResetSystem (EfiResetCold, EFI_INVALID_PARAMETER, sizeof ResetData, &ResetData);
+        SetMenuStatus (L"Reboot to fastboot: %r", RebootToFastboot ());
       } else {
         gRT->ResetSystem (Action == Reboot ? EfiResetCold : EfiResetShutdown, EFI_SUCCESS, 0, NULL);
+        SetMenuStatus (L"Could not reset the device");
       }
-      SetMenuStatus (L"Could not reset the device");
     }
   }
 }
