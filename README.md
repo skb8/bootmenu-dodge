@@ -14,7 +14,7 @@
 
 ## Сборка
 
-Откройте [Actions](https://github.com/skb8/bootmenu-dodge/actions/workflows/build.yml) → **Build dodge boot.img** → **Run workflow**. В артефакте `bootmenu-dodge` находятся `boot.img`, его SHA-256 и SHA коммита Mu-Silicium. При каждом запуске сборка получает текущую вершину `main` [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) и использует ревизии подмодулей из этого коммита.
+Откройте [Actions](https://github.com/skb8/bootmenu-dodge/actions/workflows/build.yml) → **Build dodge boot.img** → **Run workflow**. Артефакт `bootmenu-dodge` содержит компактный образ для `fastboot boot`. Артефакт `bootmenu-dodge-flash` содержит отдельный `boot.img` для прошивки, дополненный нулями до **100 663 296 байт (96 МиБ)**. Архивы содержат SHA-256 образа и SHA коммита Mu-Silicium. При каждом запуске сборка получает текущую вершину `main` [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) и использует ревизии подмодулей из этого коммита. Actions хранит кеш объектных файлов Clang через ccache.
 
 Для локальной сборки на Ubuntu 24.04:
 
@@ -25,7 +25,7 @@ sudo apt-get install -y build-essential clang llvm lld gcc-aarch64-linux-gnu \
 ./build.sh
 ```
 
-Результат сохраняется в `dist/boot.img`.
+Локальные образы сохраняются в `dist/boot.img` и `dist/flash/boot.img`. Для кеширования установите `ccache` и запустите `BOOTMENU_USE_CCACHE=1 ./build.sh`.
 
 ## Слоты и образы
 
@@ -35,7 +35,7 @@ sudo apt-get install -y build-essential clang llvm lld gcc-aarch64-linux-gnu \
 
 - **Boot recovery** загружает `recovery_a` или `recovery_b` текущего слота и при необходимости ищет раздел `recovery`. Если в образе recovery отсутствует ядро, меню использует ядро из соседнего `boot`.
 - **Boot temporary image from USB** показывает USB-тома FAT с каталогами и файлами `.img`. Поддерживаются Android boot header v3/v4 и ядра ARM64 в raw, gzip или legacy LZ4. Образ читается в память. Доступность флешки зависит от USB Host в UEFI. Для `dodge` Mu-Silicium сейчас помечает этот режим как неработающий. [Таблица поддержки Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium/blob/main/Status.md#oneplus-13)
-- **System information** показывает модель, SoC, версию UEFI и текущий слот. Пункт **USB diagnostics** показывает, сколько UEFI обнаружила USB2-контроллеров, USB-интерфейсов, USB-дескрипторов Block I/O и FAT-томов. Подключите флешку до входа в диагностику или выберите **Rescan USB** после подключения.
+- **System information → USB diagnostics** показывает результат отправки сигнала инициализации USB, подключение и роль Type-C, состояние VBUS, режимы контроллеров Qualcomm, xHCI PCI I/O, USB2-контроллеры, USB-интерфейсы, Block I/O и FAT-тома. В маске бит 0 соответствует основному контроллеру. **Connect existing xHCI host** пробует подключить уже созданный Qualcomm Host handle и выводит статус UEFI. При обновлении непубличных интерфейсов Qualcomm диагностика их отключает до сверки новых бинарников. После подключения флешки выберите **Rescan USB**.
 - **Reboot / power off** открывает выбор действия с отдельным подтверждением.
 
 Загрузка Android и recovery зависит от параметров, которые передаёт штатный ABL конкретной прошивки. Сборка проверяет формат выходного образа. Работу на физическом OnePlus 13 нужно подтвердить отдельно.

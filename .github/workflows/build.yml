@@ -12,18 +12,41 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v4
       - name: Install Mu-Silicium build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang llvm lld gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu device-tree-compiler mono-devel nasm uuid-dev python3-venv
+          sudo apt-get install -y build-essential ccache clang llvm lld gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu device-tree-compiler mono-devel nasm uuid-dev python3-venv
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: dodge-ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: dodge-ccache-${{ runner.os }}-${{ runner.arch }}-
       - name: Build and verify boot.img
-        run: ./build.sh
+        env:
+          BOOTMENU_USE_CCACHE: "1"
+        run: |
+          ccache --zero-stats
+          ./build.sh
+      - name: Show ccache statistics
+        if: always()
+        run: command -v ccache >/dev/null && ccache --show-stats
       - uses: actions/upload-artifact@v4
         with:
           name: bootmenu-dodge
           path: |
             dist/boot.img*
             dist/Mu-Silicium.commit
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bootmenu-dodge-flash
+          path: |
+            dist/flash/boot.img*
+            dist/flash/Mu-Silicium.commit
           if-no-files-found: error

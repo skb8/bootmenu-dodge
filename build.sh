@@ -31,6 +31,18 @@ mu_commit=$(git rev-parse HEAD)
 echo "Mu-Silicium commit: $mu_commit"
 git -c diff.ignoreSubmodules=all submodule sync --recursive
 git submodule update --init --recursive --depth 1 --jobs 8
+if [[ ${BOOTMENU_USE_CCACHE:-0} == 1 ]]; then
+    command -v ccache >/dev/null
+    export BOOTMENU_REAL_CLANG
+    BOOTMENU_REAL_CLANG=$(command -v clang)
+    export BOOTMENU_CCACHE_WRAPPER="$work/ccache-bin/clang"
+    mkdir -p "$(dirname "$BOOTMENU_CCACHE_WRAPPER")"
+    cat > "$BOOTMENU_CCACHE_WRAPPER" <<'EOF'
+#!/usr/bin/env bash
+exec ccache "$BOOTMENU_REAL_CLANG" "$@"
+EOF
+    chmod +x "$BOOTMENU_CCACHE_WRAPPER"
+fi
 python3 "$root/prepare.py" "$PWD" "$work/zlib"
 
 python3 -m venv "$work/venv"
@@ -43,7 +55,10 @@ if [[ -d Build && ! -f Conf/tools_def.txt ]]; then
 fi
 python build_uefi.py -d dodge -r RELEASE
 
-python "$root/verify-image.py" Mu-dodge.img
+mkdir -p "$root/dist/flash"
+python "$root/verify-image.py" Mu-dodge.img --flash-output "$root/dist/flash/boot.img"
 install -m 644 Mu-dodge.img "$root/dist/boot.img"
 (cd "$root/dist" && sha256sum boot.img > boot.img.sha256)
 printf "%s\n" "$mu_commit" > "$root/dist/Mu-Silicium.commit"
+(cd "$root/dist/flash" && sha256sum boot.img > boot.img.sha256)
+install -m 644 "$root/dist/Mu-Silicium.commit" "$root/dist/flash/Mu-Silicium.commit"

@@ -42,6 +42,7 @@
   gEfiDiskIoProtocolGuid
   gEfiGraphicsOutputProtocolGuid
   gEfiPartitionInfoProtocolGuid
+  gEfiPciIoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
   gEfiSimpleTextInProtocolGuid
   gEfiUsb2HcProtocolGuid

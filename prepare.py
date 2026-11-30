@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Install the dodge-specific firmware into the checked-out Mu-Silicium tree."""
+import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -52,3 +54,26 @@ edit("build_uefi.py", [
     ('"Resources/ramdisk",', '"Resources/bootmenu-empty-ramdisk",'),
 ])
 (upstream / "Resources/bootmenu-empty-ramdisk").write_bytes(b"")
+
+# Private Qualcomm interfaces are decoded only for the exact driver binaries reviewed.
+drivers = upstream / "Binaries/dodge/QcomPkg/Drivers"
+usb_abi = {
+    "DODGE_USB_CONFIG_ABI": (
+        "UsbConfigDxe/UsbConfigDxe.patched.efi",
+        "2525db2fc1cd135e08921bb805e175f4809770b81257eafa6d804501396433fa",
+    ),
+    "DODGE_USB_POWER_ABI": (
+        "UsbPwrCtrlDxe/UsbPwrCtrlDxe.efi",
+        "ab28667f6f3eee66baddf757ba313c76a3397fc713003166d9a78fab6f073976",
+    ),
+}
+abi_header = []
+for macro, (name, expected) in usb_abi.items():
+    binary = drivers / name
+    known = binary.is_file() and hashlib.sha256(binary.read_bytes()).hexdigest() == expected
+    abi_header.append(f"#define {macro} {int(known)}\n")
+(module / "UsbDiagnosticsAbi.h").write_text("".join(abi_header))
+
+if compiler := os.environ.get("BOOTMENU_CCACHE_WRAPPER"):
+    with (device / "dodge.dsc").open("a") as dsc:
+        dsc.write(f"\n[BuildOptions]\n  *_CLANGPDB_AARCH64_CC_PATH = {compiler}\n")
