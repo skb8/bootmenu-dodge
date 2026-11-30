@@ -10,23 +10,40 @@
 #include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Guid/EventGroup.h>
+#include <Protocol/EFIResetReason.h>
+
+#define QCOM_RESET_TO_BOOTLOADER 0x02
 
 STATIC VOID
 PowerMenu (VOID)
 {
-  STATIC CONST CHAR16 *CONST Actions[] = { L"Back", L"Reboot", L"Power off" };
+  enum { Back, Reboot, PowerOff, Fastboot };
+  STATIC CONST CHAR16 *CONST Actions[] = { L"Back", L"Reboot", L"Power off", L"Reboot to fastboot" };
+  STATIC CONST CHAR16 *CONST Prompts[] = {
+    [Reboot] = L"Reboot the device?",
+    [PowerOff] = L"Power off the device?",
+    [Fastboot] = L"Reboot to bootloader fastboot?"
+  };
   STATIC CONST CHAR16 *CONST Confirm[] = { L"Cancel", L"Confirm" };
-  UINTN Selected = 0;
+  UINTN Selected = Back;
 
   for (;;) {
     UINTN Action = ChooseList (L"Power", Actions, ARRAY_SIZE (Actions), Selected);
-    if (Action == 0 || Action == MAX_UINTN) {
+    if (Action == Back || Action == MAX_UINTN) {
       return;
     }
     Selected = Action;
-    if (ChooseList (Action == 1 ? L"Reboot the device?" : L"Power off the device?",
-                    Confirm, ARRAY_SIZE (Confirm), 0) == 1) {
-      gRT->ResetSystem (Action == 1 ? EfiResetCold : EfiResetShutdown, EFI_SUCCESS, 0, NULL);
+    if (ChooseList (Prompts[Action], Confirm, ARRAY_SIZE (Confirm), 0) == 1) {
+      if (Action == Fastboot) {
+        // Match the reset data used by the stock ABL's reboot-bootloader command.
+        struct {
+          CHAR16 Label[ARRAY_SIZE (STR_RESET_PARAM)];
+          UINT8 Reason;
+        } ResetData = { STR_RESET_PARAM, QCOM_RESET_TO_BOOTLOADER };
+        gRT->ResetSystem (EfiResetCold, EFI_INVALID_PARAMETER, sizeof ResetData, &ResetData);
+      } else {
+        gRT->ResetSystem (Action == Reboot ? EfiResetCold : EfiResetShutdown, EFI_SUCCESS, 0, NULL);
+      }
       SetMenuStatus (L"Could not reset the device");
     }
   }
