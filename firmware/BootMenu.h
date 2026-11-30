@@ -10,6 +10,8 @@ EFI_STATUS ScreenInit (VOID);
 VOID SetMenuStatus (CONST CHAR16 *Format, ...);
 UINTN MenuChoose (CONST CHAR16 *Title, UINTN Count, MENU_LABEL Label, VOID *Context, UINTN Selected);
 UINTN ChooseList (CONST CHAR16 *Title, CONST CHAR16 *CONST *Labels, UINTN Count, UINTN Selected);
+UINTN ChooseListWithTimeout (CONST CHAR16 *Title, CONST CHAR16 *CONST *Labels, UINTN Count,
+                            UINTN Selected, UINT32 TimeoutSeconds);
 
 VOID BrowseUsb (VOID);
 BOOLEAN OnUsb (EFI_HANDLE Handle);

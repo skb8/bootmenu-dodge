@@ -76,8 +76,11 @@ PlatformBootManagerBeforeConsole (VOID)
   EfiBootManagerDispatchDeferredImages ();
 
   UINTN Selected = 0;
+  UINT32 TimeoutSeconds = 10;
   for (;;) {
-    UINTN Action = ChooseList (L"OnePlus 13 boot menu", Entries, ARRAY_SIZE (Entries), Selected);
+    UINTN Action = ChooseListWithTimeout (L"OnePlus 13 boot menu", Entries, ARRAY_SIZE (Entries),
+                                         Selected, TimeoutSeconds);
+    TimeoutSeconds = 0;
     if (Action == MAX_UINTN) {
       continue;
     }

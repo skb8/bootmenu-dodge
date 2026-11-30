@@ -149,13 +149,24 @@ ReadKey (VOID)
   return Result;
 }
 
-UINTN
-MenuChoose (CONST CHAR16 *Title, UINTN Count, MENU_LABEL Label, VOID *Context, UINTN Selected)
+STATIC UINTN
+ChooseMenu (CONST CHAR16 *Title, UINTN Count, MENU_LABEL Label, VOID *Context,
+            UINTN Selected, UINT32 TimeoutSeconds)
 {
   UINTN Margin = mScale * 7;
   UINTN Visible = (mQuarter - Margin) / mLine - 4;
   UINTN First = 0;
+  EFI_EVENT Timer = NULL;
   Selected = MIN (Selected, Count - 1);
+  if (TimeoutSeconds != 0) {
+    EFI_STATUS Status = gBS->CreateEvent (EVT_TIMER, TPL_APPLICATION, NULL, NULL, &Timer);
+    if (EFI_ERROR (Status)) {
+      Timer = NULL;
+    } else if (EFI_ERROR (gBS->SetTimer (Timer, TimerRelative, (UINT64)TimeoutSeconds * 10000000ULL))) {
+      gBS->CloseEvent (Timer);
+      Timer = NULL;
+    }
+  }
 
   for (;;) {
     if (Selected < First) {
@@ -181,6 +192,10 @@ MenuChoose (CONST CHAR16 *Title, UINTN Count, MENU_LABEL Label, VOID *Context, U
     }
     if (mNotice[0] != 0) {
       Text (Margin, mQuarter - mLine, mNotice, mAmber, MAX (1, mScale - 1));
+    } else if (Timer != NULL) {
+      CHAR16 Hint[64];
+      UnicodeSPrint (Hint, sizeof Hint, L"Auto-boot after %u seconds", TimeoutSeconds);
+      Text (Margin, mQuarter - mLine, Hint, GRAY, MAX (1, mScale - 1));
     }
     Flush (0, mQuarter);
 
@@ -188,8 +203,16 @@ MenuChoose (CONST CHAR16 *Title, UINTN Count, MENU_LABEL Label, VOID *Context, U
     do {
       gBS->Stall (20000);
       Key = ReadKey ();
+      if (Key == KeyNone && Timer != NULL && gBS->CheckEvent (Timer) == EFI_SUCCESS) {
+        gBS->CloseEvent (Timer);
+        return Selected;
+      }
     } while (Key == KeyNone);
 
+    if (Timer != NULL) {
+      gBS->CloseEvent (Timer);
+      Timer = NULL;
+    }
     mNotice[0] = 0;
     if (Key == KeySelect || Key == KeyBack) {
       return Key == KeySelect ? Selected : MAX_UINTN;
@@ -202,6 +225,12 @@ MenuChoose (CONST CHAR16 *Title, UINTN Count, MENU_LABEL Label, VOID *Context, U
   }
 }
 
+UINTN
+MenuChoose (CONST CHAR16 *Title, UINTN Count, MENU_LABEL Label, VOID *Context, UINTN Selected)
+{
+  return ChooseMenu (Title, Count, Label, Context, Selected, 0);
+}
+
 STATIC CONST CHAR16 *
 ListLabel (VOID *Context, UINTN Index)
 {
@@ -211,5 +240,12 @@ ListLabel (VOID *Context, UINTN Index)
 UINTN
 ChooseList (CONST CHAR16 *Title, CONST CHAR16 *CONST *Labels, UINTN Count, UINTN Selected)
 {
-  return MenuChoose (Title, Count, ListLabel, (VOID *)Labels, Selected);
+  return ChooseListWithTimeout (Title, Labels, Count, Selected, 0);
+}
+
+UINTN
+ChooseListWithTimeout (CONST CHAR16 *Title, CONST CHAR16 *CONST *Labels, UINTN Count,
+                       UINTN Selected, UINT32 TimeoutSeconds)
+{
+  return ChooseMenu (Title, Count, ListLabel, (VOID *)Labels, Selected, TimeoutSeconds);
 }
