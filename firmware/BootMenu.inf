@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: BSD-2-Clause
+[Defines]
+  INF_VERSION   = 0x0001001B
+  BASE_NAME     = DodgeBootMenu
+  FILE_GUID     = 653E1210-943A-4AD4-A541-2E5D7D61BD46
+  MODULE_TYPE   = DXE_DRIVER
+  VERSION_STRING = 1.0
+  LIBRARY_CLASS = PlatformBootManagerLib|DXE_DRIVER
+
+[Sources]
+  Menu.c
+  Screen.c
+  Usb.c
+  Android.c
+  Kernel.c
+  EnterKernel.S
+  puff.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  QcomPkg/QcomPkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DeviceBootManagerLib
+  DevicePathLib
+  FdtLib
+  MemoryAllocationLib
+  PrintLib
+  UefiBootManagerLib
+  UefiBootServicesTableLib
+  UefiLib
+  UefiRuntimeServicesTableLib
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiDiskIoProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiSimpleTextInProtocolGuid
+
+[Guids]
+  gEfiEndOfDxeEventGroupGuid
+  gEfiFileInfoGuid

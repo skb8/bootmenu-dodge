@@ -1,0 +1,29 @@
+name: Build dodge boot.img
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Mu-Silicium build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang llvm lld gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu device-tree-compiler mono-devel nasm uuid-dev python3-venv
+      - name: Build and verify boot.img
+        run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bootmenu-dodge
+          path: |
+            dist/boot.img*
+            dist/Mu-Silicium.commit
+          if-no-files-found: error
