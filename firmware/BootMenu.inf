@@ -45,8 +45,10 @@
   gEfiSimpleFileSystemProtocolGuid
   gEfiSimpleTextInProtocolGuid
   gEfiUsb2HcProtocolGuid
+  gEfiUsbFunctionIoProtocolGuid
   gEfiUsbIoProtocolGuid
 
 [Guids]
   gEfiEndOfDxeEventGroupGuid
   gEfiFileInfoGuid
+  gUsbControllerInitGuid

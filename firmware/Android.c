@@ -253,6 +253,7 @@ ReadPartition (PARTITION *Partition, UINTN Offset, UINTN Size, VOID *Data)
   UINT8 *Buffer = Data;
   while (Size != 0) {
     UINTN Chunk = MIN (Size, 4 * 1024 * 1024);
+    BootLog (L"  ReadDisk: offset 0x%lx, %lu bytes", (UINT64)Offset, (UINT64)Chunk);
     EFI_STATUS Status = Partition->Io->ReadDisk (Partition->Io, Partition->MediaId, Offset, Chunk, Buffer);
     if (EFI_ERROR (Status)) {
       return Status;
@@ -302,6 +303,7 @@ STATIC EFI_STATUS
 LoadBootPartition (CONST CHAR16 *Name, BOOT_IMAGE *Image, VOID **Buffer)
 {
   PARTITION Partition;
+  BootLog (L"Locating GPT partition %s", Name);
   EFI_STATUS Status = FindPartition (Name, &Partition);
   if (EFI_ERROR (Status)) {
     return Status;
@@ -314,11 +316,13 @@ LoadBootPartition (CONST CHAR16 *Name, BOOT_IMAGE *Image, VOID **Buffer)
   }
 
   UINTN Size;
+  BootLog (L"Parsing %s boot header", Name);
   Status = BootLayout (FirstPage, sizeof FirstPage, Image, &Size);
   if (EFI_ERROR (Status)) {
     return Status;
   }
 
+  BootLog (L"Allocating %s buffer (%lu bytes)", Name, (UINT64)Size);
   *Buffer = AllocatePool (Size);
   if (*Buffer == NULL) {
     return EFI_OUT_OF_RESOURCES;
@@ -341,6 +345,7 @@ LoadVendorRamdisk (UINT8 **Data, UINTN *Size)
     return Status;
   }
 
+  BootLog (L"Reading %s header", Name);
   UINT8 Header[2128];
   Status = ReadPartition (&Partition, 0, sizeof Header, Header);
   if (EFI_ERROR (Status)) {
@@ -358,6 +363,7 @@ LoadVendorRamdisk (UINT8 **Data, UINTN *Size)
   if (*Size == 0) {
     return EFI_SUCCESS;
   }
+  BootLog (L"Allocating vendor ramdisk (%lu bytes)", (UINT64)*Size);
   *Data = AllocatePool (*Size);
   if (*Data == NULL) {
     return EFI_OUT_OF_RESOURCES;
@@ -426,15 +432,22 @@ BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, CONST UINT8 *BaseRamdis
     return EFI_BAD_BUFFER_SIZE;
   }
 
+  BootLog (L"Allocating device tree buffer (%u bytes)", (UINT32)DT_CAPACITY);
   *Tree = AllocatePool (DT_CAPACITY);
+  if (*Tree == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+  BootLog (L"Allocating initramfs buffer (%lu bytes)", (UINT64)Capacity);
   *Ramdisk = AllocatePool (Capacity);
-  if (*Tree == NULL || *Ramdisk == NULL) {
+  if (*Ramdisk == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
   if (BaseSize != 0) {
+    BootLog (L"Copying base ramdisk (%lu bytes)", (UINT64)BaseSize);
     CopyMem (*Ramdisk, BaseRamdisk, BaseSize);
   }
   if (Image->RamdiskSize != 0) {
+    BootLog (L"Appending image ramdisk (%lu bytes)", (UINT64)Image->RamdiskSize);
     CopyMem (*Ramdisk + BaseSize, Image->Ramdisk, Image->RamdiskSize);
   }
 
@@ -442,12 +455,14 @@ BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, CONST UINT8 *BaseRamdis
   if (mBootConfigSize != 0) {
     UINT8 *Config = *Ramdisk + PayloadSize;
     UINTN ConfigSize = mBootConfigSize;
+    BootLog (L"%s ABL bootconfig (%lu bytes)", Recovery ? L"Filtering" : L"Copying", (UINT64)ConfigSize);
     if (Recovery) {
       ConfigSize = RecoveryConfig ((CHAR8 *)Config);
     } else {
       CopyMem (Config, mBootConfig, ConfigSize);
     }
     if (ConfigSize != 0) {
+      BootLog (L"Writing bootconfig trailer (%lu bytes before padding)", (UINT64)ConfigSize);
       UINTN Padding = Align (PayloadSize + ConfigSize + 8 + MagicSize, 4) -
                       (PayloadSize + ConfigSize + 8 + MagicSize);
       ZeroMem (Config + ConfigSize, Padding);
@@ -460,25 +475,48 @@ BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, CONST UINT8 *BaseRamdis
   }
   *RamdiskSize = FinalSize;
 
-  if (FdtOpenInto (mAblFdt, *Tree, DT_CAPACITY) != 0) {
+  BootLog (L"Opening ABL device tree at 0x%lx", (UINT64)(UINTN)mAblFdt);
+  INT32 FdtStatus = FdtOpenInto (mAblFdt, *Tree, DT_CAPACITY);
+  if (FdtStatus != 0) {
+    BootLog (L"FdtOpenInto: %d", FdtStatus);
     return EFI_COMPROMISED_DATA;
   }
+  BootLog (L"Locating /chosen");
   INT32 Chosen = FdtPathOffset (*Tree, "/chosen");
+  if (Chosen < 0) {
+    BootLog (L"FdtPathOffset: %d", Chosen);
+    return EFI_COMPROMISED_DATA;
+  }
+  BootLog (L"Reading bootargs");
   UINTN BaseArgsSize;
   CONST CHAR8 *BaseArgs = BootArgs (*Tree, Chosen, &BaseArgsSize);
   CHAR8 Args[4096];
-  if (Chosen < 0 || BaseArgsSize + AsciiStrLen (Image->Cmdline) + 2 > sizeof Args) {
+  if (BaseArgsSize + AsciiStrLen (Image->Cmdline) + 2 > sizeof Args) {
     return EFI_BAD_BUFFER_SIZE;
   }
+  BootLog (L"Merging ABL and image bootargs");
   AsciiSPrint (Args, sizeof Args, "%a %a", BaseArgs, Image->Cmdline);
   if (Recovery) {
+    BootLog (L"Applying recovery bootargs");
     NormalizeRecoveryArgs (Args);
   }
 
-  if (FdtSetProp (*Tree, Chosen, "bootargs", Args, (UINT32)AsciiStrSize (Args)) != 0 ||
-      FdtSetPropU64 (*Tree, Chosen, "linux,initrd-start", INITRD_ADDRESS) != 0 ||
-      FdtSetPropU64 (*Tree, Chosen, "linux,initrd-end", INITRD_ADDRESS + FinalSize) != 0 ||
-      FdtPack (*Tree) != 0) {
+  BootLog (L"Writing /chosen/bootargs");
+  FdtStatus = FdtSetProp (*Tree, Chosen, "bootargs", Args, (UINT32)AsciiStrSize (Args));
+  if (FdtStatus == 0) {
+    BootLog (L"Writing /chosen/linux,initrd-start");
+    FdtStatus = FdtSetPropU64 (*Tree, Chosen, "linux,initrd-start", INITRD_ADDRESS);
+  }
+  if (FdtStatus == 0) {
+    BootLog (L"Writing /chosen/linux,initrd-end");
+    FdtStatus = FdtSetPropU64 (*Tree, Chosen, "linux,initrd-end", INITRD_ADDRESS + FinalSize);
+  }
+  if (FdtStatus == 0) {
+    BootLog (L"Packing device tree");
+    FdtStatus = FdtPack (*Tree);
+  }
+  if (FdtStatus != 0) {
+    BootLog (L"Device tree error: %d", FdtStatus);
     return EFI_COMPROMISED_DATA;
   }
   return EFI_SUCCESS;
@@ -497,6 +535,7 @@ ExitFirmware (VOID)
 
   for (UINTN Attempt = 0; Attempt < 8; ++Attempt) {
     Size = Capacity;
+    BootLog (L"Getting UEFI memory map (attempt %u)", (UINT32)(Attempt + 1));
     Status = gBS->GetMemoryMap (&Size, Map, &Key, &DescriptorSize, &Version);
     if (Status == EFI_BUFFER_TOO_SMALL) {
       if (AttemptedExit) {
@@ -506,6 +545,7 @@ ExitFirmware (VOID)
         FreePool (Map);
       }
       Capacity = Size + 16 * DescriptorSize;
+      BootLog (L"Allocating memory map buffer (%lu bytes)", (UINT64)Capacity);
       Map = AllocatePool (Capacity);
       if (Map == NULL) {
         return EFI_OUT_OF_RESOURCES;
@@ -515,6 +555,7 @@ ExitFirmware (VOID)
     if (EFI_ERROR (Status)) {
       break;
     }
+    BootLog (L"Calling ExitBootServices");
     AttemptedExit = TRUE;
     Status = gBS->ExitBootServices (gImageHandle, Key);
     if (Status != EFI_INVALID_PARAMETER) {
@@ -616,10 +657,12 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
     Status = EFI_OUT_OF_RESOURCES;
     goto Done;
   }
+  BootLog (L"Decoding the ARM64 kernel");
   Status = ExpandKernel (Image.Kernel, Image.KernelSize, Kernel, &KernelSize);
   if (EFI_ERROR (Status)) {
     goto Done;
   }
+  BootLog (L"Validating the decoded ARM64 kernel");
   if (KernelSize < 64 || CompareMem (Kernel + 56, "ARM\x64", 4) != 0) {
     Status = EFI_UNSUPPORTED;
     goto Done;
@@ -652,16 +695,24 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
   VOID *TargetRamdisk = (VOID *)(UINTN)INITRD_ADDRESS;
 
   BootLog (L"Starting %s kernel (%u bytes)", Recovery ? L"recovery" : L"Android", (UINT32)KernelSize);
+  BootLog (L"Signaling ReadyToBoot");
   EfiSignalEventReadyToBoot ();
   Status = ExitFirmware ();
   if (!EFI_ERROR (Status)) {
+    // BootLog writes directly to the framebuffer without using boot services.
+    BootLog (L"Copying kernel to 0x%lx", (UINT64)(UINTN)Target);
     CopyMem (Target, Kernel, KernelSize);
+    BootLog (L"Copying the final device tree (%lu bytes)", (UINT64)TreeSize);
     CopyMem (TargetTree, Tree, TreeSize);
+    BootLog (L"Copying the final initramfs (%lu bytes)", (UINT64)RamdiskSize);
     CopyMem (TargetRamdisk, Ramdisk, RamdiskSize);
+    BootLog (L"Cleaning kernel and handoff data caches");
     WriteBackDataCacheRange (Target, KernelSize);
     WriteBackDataCacheRange (TargetTree, TreeSize);
     WriteBackDataCacheRange (TargetRamdisk, RamdiskSize);
+    BootLog (L"Invalidating the kernel instruction cache");
     InvalidateInstructionCacheRange (Target, KernelSize);
+    BootLog (L"Jumping to ARM64 kernel");
     EnterKernel ((UINTN)Target, DT_ADDRESS);
     CpuDeadLoop ();
   }

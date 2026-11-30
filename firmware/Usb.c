@@ -4,19 +4,22 @@
 #include <Guid/FileInfo.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
-#include <Library/DeviceBootManagerLib.h>
 #include <Library/DevicePathLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiLib.h>
 #include <Protocol/BlockIo.h>
 #include <Protocol/SimpleFileSystem.h>
 #include <Protocol/Usb2HostController.h>
+#include <Protocol/UsbFunctionIo.h>
 #include <Protocol/UsbIo.h>
 
 #define MAX_IMAGE_SIZE (128 * 1024 * 1024)
 #define MAX_DIR_ENTRIES 4096
+
+extern EFI_GUID gUsbControllerInitGuid;
 
 typedef struct {
   CHAR16 Name[256];
@@ -47,7 +50,16 @@ OnUsb (EFI_HANDLE Handle)
 STATIC VOID
 ConnectUsb (VOID)
 {
-  DeviceBootManagerOnDemandConInConnect ();
+  STATIC BOOLEAN UsbInitSignaled;
+  // The menu replaces the stock BDS path that signals this event.
+  if (!UsbInitSignaled) {
+    EFI_STATUS Status = EfiEventGroupSignal (&gUsbControllerInitGuid);
+    if (EFI_ERROR (Status)) {
+      SetMenuStatus (L"USB init event: %r", Status);
+    } else {
+      UsbInitSignaled = TRUE;
+    }
+  }
   EfiBootManagerConnectAll ();
 }
 
@@ -79,19 +91,21 @@ FormatUsbStage (CHAR16 *Line, UINTN LineSize, CONST CHAR16 *Label, EFI_GUID *Pro
 VOID
 ShowUsbDiagnostics (VOID)
 {
-  CHAR16 Host[96], Interfaces[96], Blocks[96], Volumes[96];
+  CHAR16 Title[96], Host[96], Interfaces[96], Blocks[96], Volumes[96];
   CONST CHAR16 *CONST Rows[] = { L"Back", L"Rescan USB", Host, Interfaces, Blocks, Volumes };
   UINTN Selected = 0;
 
   for (;;) {
     ConnectUsb ();
+    FormatUsbStage (Title, sizeof Title, L"USB diagnostics - USB Function I/O",
+                    &gEfiUsbFunctionIoProtocolGuid, FALSE);
     FormatUsbStage (Host, sizeof Host, L"USB2 host controllers", &gEfiUsb2HcProtocolGuid, FALSE);
     FormatUsbStage (Interfaces, sizeof Interfaces, L"USB I/O interfaces", &gEfiUsbIoProtocolGuid, FALSE);
     FormatUsbStage (Blocks, sizeof Blocks, L"USB Block I/O handles", &gEfiBlockIoProtocolGuid, TRUE);
     FormatUsbStage (Volumes, sizeof Volumes, L"USB FAT volumes", &gEfiSimpleFileSystemProtocolGuid, TRUE);
 
     do {
-      Selected = ChooseList (L"USB diagnostics", Rows, ARRAY_SIZE (Rows), Selected);
+      Selected = ChooseList (Title, Rows, ARRAY_SIZE (Rows), Selected);
       if (Selected == 0 || Selected == MAX_UINTN) {
         return;
       }
