@@ -93,6 +93,7 @@ PlatformBootManagerBeforeConsole (VOID)
     if (Action == 0 || Action == 1) {
       EFI_STATUS Status = HandoffStatus;
       if (!EFI_ERROR (Status)) {
+        BootLog (L"Connecting storage drivers");
         EfiBootManagerConnectAll ();
         Status = BootAndroid (Action == 1, NULL, 0);
       }

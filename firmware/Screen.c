@@ -14,12 +14,13 @@
 STATIC CONST UINT64 mFont[] = GLYPH_FONT;
 STATIC UINT32 *mPixels;
 STATIC UINTN mWidth, mHeight, mStride, mQuarter, mScale, mLine;
+STATIC UINTN mLogY;
 STATIC UINT32 mBlue, mAmber;
 STATIC CHAR16 mNotice[256];
 
 #define WHITE 0x00F3F4F6
 #define GRAY  0x00B6BDC8
-#define DARK  0x00141820
+#define BLACK 0x00000000
 
 STATIC VOID
 Flush (UINTN First, UINTN End)
@@ -98,12 +99,50 @@ ScreenInit (VOID)
 
   mPixels = (UINT32 *)(UINTN)Mode->FrameBufferBase;
   mQuarter = mHeight / 4;
+  mLogY = mQuarter;
   mScale = MAX (1, MIN (mWidth / 320, mQuarter / 144));
   mLine = mScale * 18;
   BOOLEAN Rgb = Mode->Info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor;
   mBlue = Rgb ? 0x00905017 : 0x00175090;
   mAmber = Rgb ? 0x006DCEFF : 0x00FFCE6D;
   return EFI_SUCCESS;
+}
+
+VOID
+BootLog (CONST CHAR16 *Format, ...)
+{
+  CHAR16 Message[256];
+  VA_LIST Args;
+  VA_START (Args, Format);
+  UINTN Length = UnicodeVSPrint (Message, sizeof Message, Format, Args);
+  VA_END (Args);
+
+  UINTN Scale = MAX (1, mScale - 1);
+  UINTN Margin = mScale * 7;
+  UINTN LineHeight = Scale * 18;
+  UINTN Columns = (mWidth - 2 * Margin) / ((FONT_WIDTH + 1) * Scale);
+
+  for (UINTN Start = 0; Start < Length;) {
+    UINTN End = Start + MIN (Columns, Length - Start);
+    CHAR16 Next = Message[End];
+    Message[End] = 0;
+
+    BOOLEAN Scrolled = mLogY + LineHeight > mHeight;
+    if (Scrolled) {
+      // Keep the screen contents moving together and clear only the newly exposed rows.
+      UINTN RowBytes = mStride * sizeof (*mPixels);
+      CopyMem (mPixels, mPixels + LineHeight * mStride, (mHeight - LineHeight) * RowBytes);
+      Fill (mHeight - LineHeight, LineHeight, BLACK);
+      mLogY -= LineHeight;
+    }
+
+    Text (Margin, mLogY + Scale * 2, Message + Start, WHITE, Scale);
+    Flush (Scrolled ? 0 : mLogY, Scrolled ? mHeight : mLogY + LineHeight);
+    mLogY += LineHeight;
+
+    Message[End] = Next;
+    Start = End;
+  }
 }
 
 VOID
@@ -175,7 +214,7 @@ ChooseMenu (CONST CHAR16 *Title, UINTN Count, MENU_LABEL Label, VOID *Context,
       First = Selected - Visible + 1;
     }
 
-    Fill (0, mQuarter, DARK);
+    Fill (0, mQuarter, BLACK);
     Text (Margin, Margin, Title, mAmber, mScale);
     Text (Margin, Margin + mLine, L"Volume: move   Power: select", GRAY, mScale);
     for (UINTN Row = 0; Row < Visible && First + Row < Count; ++Row) {

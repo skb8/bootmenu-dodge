@@ -553,6 +553,7 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
   EFI_STATUS Status;
 
   if (FileImage != NULL) {
+    BootLog (L"Checking the temporary Android boot image");
     UINTN Required;
     Status = BootLayout (FileImage, FileSize, &Image, &Required);
     if (!EFI_ERROR (Status) && Required > FileSize) {
@@ -565,13 +566,16 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
     if (Recovery) {
       CHAR16 Name[] = L"recovery_a";
       Name[ARRAY_SIZE (Name) - 2] = mSlot;
+      BootLog (L"Reading %s", Name);
       Status = LoadBootPartition (Name, &RecoveryImage, &RecoveryBuffer);
       if (Status == EFI_NOT_FOUND) {
+        BootLog (L"Reading recovery");
         Status = LoadBootPartition (L"recovery", &RecoveryImage, &RecoveryBuffer);
       }
       if (EFI_ERROR (Status)) {
         goto Done;
       }
+      BootLog (L"Reading vendor_boot_%c ramdisk", mSlot);
       Status = LoadVendorRamdisk (&VendorRamdisk, &BaseSize);
       if (EFI_ERROR (Status)) {
         goto Done;
@@ -585,6 +589,7 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
     } else {
       CHAR16 Name[] = L"boot_a";
       Name[ARRAY_SIZE (Name) - 2] = mSlot == L'a' ? L'b' : L'a';
+      BootLog (L"Reading %s for active slot %c", Name, mSlot);
       Status = LoadBootPartition (Name, &Image, &BootBuffer);
       if (!EFI_ERROR (Status) && Recovery) {
         Image.Ramdisk = RecoveryImage.Ramdisk;
@@ -605,6 +610,7 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
   }
 
   UINTN KernelSize = DT_ADDRESS - KERNEL_BASE;
+  BootLog (L"Loading ARM64 kernel (%u bytes in the image)", (UINT32)Image.KernelSize);
   Kernel = AllocatePool (KernelSize);
   if (Kernel == NULL) {
     Status = EFI_OUT_OF_RESOURCES;
@@ -634,6 +640,7 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
     goto Done;
   }
 
+  BootLog (L"Preparing the device tree and initramfs");
   Status = BuildHandoff (Recovery, &Image, BaseRamdisk, BaseSize, &Tree, &Ramdisk, &RamdiskSize);
   if (EFI_ERROR (Status)) {
     goto Done;
@@ -644,6 +651,7 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
   VOID *TargetTree = (VOID *)(UINTN)DT_ADDRESS;
   VOID *TargetRamdisk = (VOID *)(UINTN)INITRD_ADDRESS;
 
+  BootLog (L"Starting %s kernel (%u bytes)", Recovery ? L"recovery" : L"Android", (UINT32)KernelSize);
   EfiSignalEventReadyToBoot ();
   Status = ExitFirmware ();
   if (!EFI_ERROR (Status)) {
@@ -659,6 +667,7 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
   }
 
 Done:
+  BootLog (L"Boot failed: %r", Status);
   if (Ramdisk != NULL) {
     FreePool (Ramdisk);
   }

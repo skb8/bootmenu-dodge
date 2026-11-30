@@ -166,6 +166,7 @@ EntryLabel (VOID *Context, UINTN Index)
 STATIC EFI_STATUS
 BootFile (EFI_FILE_PROTOCOL *Directory, CONST CHAR16 *Name)
 {
+  BootLog (L"Reading USB image %s", Name);
   EFI_FILE_PROTOCOL *File;
   EFI_STATUS Status = Directory->Open (Directory, &File, (CHAR16 *)Name, EFI_FILE_MODE_READ, 0);
   if (EFI_ERROR (Status)) {
