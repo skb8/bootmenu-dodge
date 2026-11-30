@@ -11,6 +11,7 @@
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/SimpleFileSystem.h>
+#include <Protocol/Usb2HostController.h>
 
 #define MAX_IMAGE_SIZE (128 * 1024 * 1024)
 #define MAX_DIR_ENTRIES 4096
@@ -213,8 +214,13 @@ BrowseUsb (VOID)
       }
     }
 
-    UINTN Choice = MenuChoose (UsbCount == 0 ? L"No USB volumes" : L"USB boot image",
-                               UsbCount + 2, VolumeLabel, NULL, 0);
+    VOID *Host;
+    CONST CHAR16 *Title = L"USB boot image";
+    if (UsbCount == 0) {
+      Title = EFI_ERROR (gBS->LocateProtocol (&gEfiUsb2HcProtocolGuid, NULL, &Host))
+              ? L"USB host unavailable" : L"No USB FAT volumes";
+    }
+    UINTN Choice = MenuChoose (Title, UsbCount + 2, VolumeLabel, NULL, 0);
     if (Choice >= 2 && Choice != MAX_UINTN) {
       EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem;
       EFI_FILE_PROTOCOL *Root;

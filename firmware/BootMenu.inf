@@ -19,6 +19,7 @@
 [Packages]
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
+  MsCorePkg/MsCorePkg.dec
   QcomPkg/QcomPkg.dec
   SiliciumPkg/SiliciumPkg.dec
 
@@ -43,6 +44,7 @@
   gEfiPartitionInfoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
   gEfiSimpleTextInProtocolGuid
+  gEfiUsb2HcProtocolGuid
 
 [Guids]
   gEfiEndOfDxeEventGroupGuid
