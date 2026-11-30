@@ -64,16 +64,27 @@ Text (UINTN X, UINTN Y, CONST CHAR16 *String, UINT32 Color, UINTN Scale)
 EFI_STATUS
 ScreenInit (VOID)
 {
-  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
-  EFI_STATUS Status = gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop);
+  EFI_HANDLE *Handles;
+  UINTN Count;
+  EFI_STATUS Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiGraphicsOutputProtocolGuid,
+                                              NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) {
     return Status;
   }
 
-  EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode = Gop->Mode;
-  if (Mode == NULL || Mode->Info == NULL || Mode->FrameBufferBase == 0 ||
-      (Mode->Info->PixelFormat != PixelRedGreenBlueReserved8BitPerColor &&
-       Mode->Info->PixelFormat != PixelBlueGreenRedReserved8BitPerColor)) {
+  EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode = NULL;
+  for (UINTN Index = 0; Index < Count; ++Index) {
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
+    if (!EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiGraphicsOutputProtocolGuid, (VOID **)&Gop)) &&
+        Gop->Mode != NULL && Gop->Mode->Info != NULL && Gop->Mode->FrameBufferBase != 0 &&
+        (Gop->Mode->Info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor ||
+         Gop->Mode->Info->PixelFormat == PixelBlueGreenRedReserved8BitPerColor)) {
+      Mode = Gop->Mode;
+      break;
+    }
+  }
+  FreePool (Handles);
+  if (Mode == NULL) {
     return EFI_UNSUPPORTED;
   }
 
