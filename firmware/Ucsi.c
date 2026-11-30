@@ -314,7 +314,7 @@ ShowUcsiDiagnostics (VOID)
           Session.Result = CommandUcsi (&Session, 1);
           if (!EFI_ERROR (Session.Result)) {
             // Enable command completion notifications after PPM_RESET.
-            Session.Result = CommandUcsi (&Session, 0x05ULL | BIT48);
+            Session.Result = CommandUcsi (&Session, 0x05ULL | BIT16);
           }
         }
         break;
