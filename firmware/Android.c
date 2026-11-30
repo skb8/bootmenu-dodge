@@ -41,6 +41,15 @@ typedef struct {
   CHAR8 Cmdline[CMDLINE_SIZE + 1];
 } BOOT_IMAGE;
 
+typedef struct {
+  CONST CHAR16 *Name;
+  CONST VOID *Source;
+  UINT64 Destination;
+  UINTN Size;
+  UINTN DestinationSize;
+  EFI_MEMORY_TYPE SourceType;
+} HANDOFF_COPY;
+
 STATIC CONST VOID *mAblFdt;
 STATIC CONST UINT8 *mInitrd;
 STATIC UINTN mInitrdSize;
@@ -327,6 +336,7 @@ LoadBootPartition (CONST CHAR16 *Name, BOOT_IMAGE *Image, VOID **Buffer)
   if (*Buffer == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
+  BootLog (L"%s buffer at 0x%lx", Name, (UINT64)(UINTN)*Buffer);
   Status = ReadPartition (&Partition, 0, Size, *Buffer);
   if (!EFI_ERROR (Status)) {
     SetBootPointers (*Buffer, Image);
@@ -368,6 +378,7 @@ LoadVendorRamdisk (UINT8 **Data, UINTN *Size)
   if (*Data == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
+  BootLog (L"Vendor ramdisk buffer at 0x%lx", (UINT64)(UINTN)*Data);
   // Recovery uses the complete vendor ramdisk, including recovery fragments.
   return ReadPartition (&Partition, Align (HeaderSize, Page), *Size, *Data);
 }
@@ -422,13 +433,13 @@ NormalizeRecoveryArgs (CHAR8 *Args)
 }
 
 STATIC EFI_STATUS
-BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, CONST UINT8 *BaseRamdisk, UINTN BaseSize,
-              VOID **Tree, UINT8 **Ramdisk, UINTN *RamdiskSize)
+BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, UINTN BaseSize, VOID **Tree,
+              UINT8 **BootConfig, UINTN *BootConfigSize, UINTN *RamdiskSize)
 {
   UINTN MagicSize = sizeof (BOOTCONFIG_MAGIC) - 1;
   UINTN PayloadSize = BaseSize + Image->RamdiskSize;
-  UINTN Capacity = PayloadSize + mBootConfigSize + 1 + 3 + 8 + MagicSize;
-  if (Capacity > WINDOW_END - INITRD_ADDRESS) {
+  UINTN TrailerCapacity = mBootConfigSize == 0 ? 0 : mBootConfigSize + 1 + 3 + 8 + MagicSize;
+  if (PayloadSize + TrailerCapacity > WINDOW_END - INITRD_ADDRESS) {
     return EFI_BAD_BUFFER_SIZE;
   }
 
@@ -437,23 +448,16 @@ BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, CONST UINT8 *BaseRamdis
   if (*Tree == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
-  BootLog (L"Allocating initramfs buffer (%lu bytes)", (UINT64)Capacity);
-  *Ramdisk = AllocatePool (Capacity);
-  if (*Ramdisk == NULL) {
-    return EFI_OUT_OF_RESOURCES;
-  }
-  if (BaseSize != 0) {
-    BootLog (L"Copying base ramdisk (%lu bytes)", (UINT64)BaseSize);
-    CopyMem (*Ramdisk, BaseRamdisk, BaseSize);
-  }
-  if (Image->RamdiskSize != 0) {
-    BootLog (L"Appending image ramdisk (%lu bytes)", (UINT64)Image->RamdiskSize);
-    CopyMem (*Ramdisk + BaseSize, Image->Ramdisk, Image->RamdiskSize);
-  }
+  BootLog (L"Device tree buffer at 0x%lx", (UINT64)(UINTN)*Tree);
 
-  UINTN FinalSize = PayloadSize;
-  if (mBootConfigSize != 0) {
-    UINT8 *Config = *Ramdisk + PayloadSize;
+  if (TrailerCapacity != 0) {
+    BootLog (L"Allocating bootconfig buffer (%lu bytes)", (UINT64)TrailerCapacity);
+    UINT8 *Config = AllocatePool (TrailerCapacity);
+    if (Config == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+    BootLog (L"Bootconfig buffer at 0x%lx", (UINT64)(UINTN)Config);
+    *BootConfig = Config;
     UINTN ConfigSize = mBootConfigSize;
     BootLog (L"%s ABL bootconfig (%lu bytes)", Recovery ? L"Filtering" : L"Copying", (UINT64)ConfigSize);
     if (Recovery) {
@@ -470,10 +474,10 @@ BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, CONST UINT8 *BaseRamdis
       WriteUnaligned32 ((UINT32 *)(Config + ConfigSize), (UINT32)ConfigSize);
       WriteUnaligned32 ((UINT32 *)(Config + ConfigSize + 4), BootConfigSum (Config, ConfigSize));
       CopyMem (Config + ConfigSize + 8, BOOTCONFIG_MAGIC, MagicSize);
-      FinalSize += ConfigSize + 8 + MagicSize;
+      *BootConfigSize = ConfigSize + 8 + MagicSize;
     }
   }
-  *RamdiskSize = FinalSize;
+  *RamdiskSize = PayloadSize + *BootConfigSize;
 
   BootLog (L"Opening ABL device tree at 0x%lx", (UINT64)(UINTN)mAblFdt);
   INT32 FdtStatus = FdtOpenInto (mAblFdt, *Tree, DT_CAPACITY);
@@ -509,7 +513,7 @@ BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, CONST UINT8 *BaseRamdis
   }
   if (FdtStatus == 0) {
     BootLog (L"Writing /chosen/linux,initrd-end");
-    FdtStatus = FdtSetPropU64 (*Tree, Chosen, "linux,initrd-end", INITRD_ADDRESS + FinalSize);
+    FdtStatus = FdtSetPropU64 (*Tree, Chosen, "linux,initrd-end", INITRD_ADDRESS + *RamdiskSize);
   }
   if (FdtStatus == 0) {
     BootLog (L"Packing device tree");
@@ -523,7 +527,99 @@ BuildHandoff (BOOLEAN Recovery, CONST BOOT_IMAGE *Image, CONST UINT8 *BaseRamdis
 }
 
 STATIC EFI_STATUS
-ExitFirmware (VOID)
+CheckMemoryRange (CONST UINT8 *Map, UINTN MapSize, UINTN DescriptorSize, UINT64 Address, UINTN Size,
+                  EFI_MEMORY_TYPE ExpectedType, BOOLEAN Writable)
+{
+  if (Address > MAX_UINT64 - Size || DescriptorSize < sizeof (EFI_MEMORY_DESCRIPTOR)) {
+    return EFI_COMPROMISED_DATA;
+  }
+
+  UINT64 End = Address + Size;
+  while (Address < End) {
+    BOOLEAN Covered = FALSE;
+    for (UINTN Pos = 0; Pos <= MapSize && MapSize - Pos >= DescriptorSize; Pos += DescriptorSize) {
+      CONST EFI_MEMORY_DESCRIPTOR *Entry = (CONST EFI_MEMORY_DESCRIPTOR *)(Map + Pos);
+      UINT64 Base = Entry->PhysicalStart;
+      if (Entry->NumberOfPages > ((MAX_UINT64 - Base) >> EFI_PAGE_SHIFT)) {
+        continue;
+      }
+
+      UINT64 Limit = Base + EFI_PAGES_TO_SIZE (Entry->NumberOfPages);
+      if (Address < Base || Address >= Limit) {
+        continue;
+      }
+
+      BootLog (L"  EFI 0x%lx..0x%lx type %u attr 0x%lx", Base, Limit, Entry->Type, Entry->Attribute);
+      UINT64 Denied = EFI_MEMORY_RP | EFI_MEMORY_RUNTIME | (Writable ? EFI_MEMORY_RO : 0);
+      if (Entry->Type != ExpectedType || (Entry->Attribute & Denied) != 0) {
+        BootLog (L"  Expected EFI memory type %u", (UINT32)ExpectedType);
+        return EFI_ACCESS_DENIED;
+      }
+      Address = MIN (End, Limit);
+      Covered = TRUE;
+      break;
+    }
+    if (!Covered) {
+      BootLog (L"  No EFI descriptor covers 0x%lx", Address);
+      return EFI_NO_MAPPING;
+    }
+  }
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS
+CheckHandoffMemory (CONST VOID *Map, UINTN MapSize, UINTN DescriptorSize,
+                    CONST HANDOFF_COPY *Copies, UINTN Count)
+{
+  for (UINTN Index = 0; Index < Count; ++Index) {
+    CONST HANDOFF_COPY *Copy = &Copies[Index];
+    if (Copy->Size == 0) {
+      continue;
+    }
+    UINT64 Source = (UINT64)(UINTN)Copy->Source;
+    BootLog (L"%s source 0x%lx (%lu bytes)", Copy->Name, Source, (UINT64)Copy->Size);
+    EFI_STATUS Status = CheckMemoryRange (Map, MapSize, DescriptorSize, Source, Copy->Size,
+                                          Copy->SourceType, FALSE);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+    BootLog (L"%s target 0x%lx (%lu bytes)", Copy->Name, Copy->Destination, (UINT64)Copy->DestinationSize);
+    if (!InWindow (Copy->Destination, Copy->DestinationSize)) {
+      return EFI_BAD_BUFFER_SIZE;
+    }
+    Status = CheckMemoryRange (Map, MapSize, DescriptorSize, Copy->Destination, Copy->DestinationSize,
+                               EfiReservedMemoryType, TRUE);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  }
+  return EFI_SUCCESS;
+}
+
+STATIC VOID
+CopyHandoffRange (CONST HANDOFF_COPY *Copy)
+{
+  CONST UINT8 *Source = Copy->Source;
+  UINT8 *Target = (UINT8 *)(UINTN)Copy->Destination;
+  if (Copy->Size == 0 || Target == Source) {
+    return;
+  }
+
+  // The ABL ramdisk can overlap its destination. Copy in the memmove direction.
+  UINTN SourceAddress = (UINTN)Source;
+  BOOLEAN Backwards = Copy->Destination > SourceAddress && Copy->Destination - SourceAddress < Copy->Size;
+  for (UINTN Done = 0; Done < Copy->Size;) {
+    UINTN Chunk = MIN (Copy->Size - Done, 4 * 1024 * 1024);
+    UINTN Offset = Backwards ? Copy->Size - Done - Chunk : Done;
+    BootLog (L"%s copy: 0x%lx -> 0x%lx (%lu bytes)", Copy->Name, (UINT64)(UINTN)(Source + Offset),
+             Copy->Destination + Offset, (UINT64)Chunk);
+    CopyMem (Target + Offset, Source + Offset, Chunk);
+    Done += Chunk;
+  }
+}
+
+STATIC EFI_STATUS
+ExitFirmware (CONST HANDOFF_COPY *Copies, UINTN Count)
 {
   EFI_MEMORY_DESCRIPTOR *Map = NULL;
   UINTN Size = 0;
@@ -552,6 +648,10 @@ ExitFirmware (VOID)
       }
       continue;
     }
+    if (EFI_ERROR (Status)) {
+      break;
+    }
+    Status = CheckHandoffMemory (Map, Size, DescriptorSize, Copies, Count);
     if (EFI_ERROR (Status)) {
       break;
     }
@@ -585,7 +685,8 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
   UINT8 *VendorRamdisk = NULL;
   UINT8 *Kernel = NULL;
   VOID *Tree = NULL;
-  UINT8 *Ramdisk = NULL;
+  UINT8 *BootConfig = NULL;
+  UINTN BootConfigSize = 0;
   UINTN RamdiskSize = 0;
   CONST UINT8 *BaseRamdisk = mInitrd;
   UINTN BaseSize = mInitrdSize;
@@ -657,7 +758,7 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
     Status = EFI_OUT_OF_RESOURCES;
     goto Done;
   }
-  BootLog (L"Decoding the ARM64 kernel");
+  BootLog (L"Decoding the ARM64 kernel into 0x%lx (%lu-byte buffer)", (UINT64)(UINTN)Kernel, (UINT64)KernelSize);
   Status = ExpandKernel (Image.Kernel, Image.KernelSize, Kernel, &KernelSize);
   if (EFI_ERROR (Status)) {
     goto Done;
@@ -684,7 +785,7 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
   }
 
   BootLog (L"Preparing the device tree and initramfs");
-  Status = BuildHandoff (Recovery, &Image, BaseRamdisk, BaseSize, &Tree, &Ramdisk, &RamdiskSize);
+  Status = BuildHandoff (Recovery, &Image, BaseSize, &Tree, &BootConfig, &BootConfigSize, &RamdiskSize);
   if (EFI_ERROR (Status)) {
     goto Done;
   }
@@ -693,19 +794,27 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
   UINT8 *Target = (UINT8 *)(UINTN)(KERNEL_BASE + Offset);
   VOID *TargetTree = (VOID *)(UINTN)DT_ADDRESS;
   VOID *TargetRamdisk = (VOID *)(UINTN)INITRD_ADDRESS;
+  // Copy the inherited ramdisk before writing the kernel or DT over the ABL window.
+  CONST HANDOFF_COPY Copies[] = {
+    { L"Base ramdisk", BaseRamdisk, INITRD_ADDRESS, BaseSize, BaseSize,
+      Recovery ? EfiBootServicesData : EfiReservedMemoryType },
+    { L"Image ramdisk", Image.Ramdisk, INITRD_ADDRESS + BaseSize,
+      Image.RamdiskSize, Image.RamdiskSize, EfiBootServicesData },
+    { L"Bootconfig", BootConfig, INITRD_ADDRESS + BaseSize + Image.RamdiskSize,
+      BootConfigSize, BootConfigSize, EfiBootServicesData },
+    { L"Kernel", Kernel, KERNEL_BASE + Offset, KernelSize, MAX (Footprint, KernelSize), EfiBootServicesData },
+    { L"Device tree", Tree, DT_ADDRESS, TreeSize, TreeSize, EfiBootServicesData }
+  };
 
   BootLog (L"Starting %s kernel (%u bytes)", Recovery ? L"recovery" : L"Android", (UINT32)KernelSize);
   BootLog (L"Signaling ReadyToBoot");
   EfiSignalEventReadyToBoot ();
-  Status = ExitFirmware ();
+  Status = ExitFirmware (Copies, ARRAY_SIZE (Copies));
   if (!EFI_ERROR (Status)) {
     // BootLog writes directly to the framebuffer without using boot services.
-    BootLog (L"Copying kernel to 0x%lx", (UINT64)(UINTN)Target);
-    CopyMem (Target, Kernel, KernelSize);
-    BootLog (L"Copying the final device tree (%lu bytes)", (UINT64)TreeSize);
-    CopyMem (TargetTree, Tree, TreeSize);
-    BootLog (L"Copying the final initramfs (%lu bytes)", (UINT64)RamdiskSize);
-    CopyMem (TargetRamdisk, Ramdisk, RamdiskSize);
+    for (UINTN Index = 0; Index < ARRAY_SIZE (Copies); ++Index) {
+      CopyHandoffRange (&Copies[Index]);
+    }
     BootLog (L"Cleaning kernel and handoff data caches");
     WriteBackDataCacheRange (Target, KernelSize);
     WriteBackDataCacheRange (TargetTree, TreeSize);
@@ -719,8 +828,8 @@ BootAndroid (BOOLEAN Recovery, CONST VOID *FileImage, UINTN FileSize)
 
 Done:
   BootLog (L"Boot failed: %r", Status);
-  if (Ramdisk != NULL) {
-    FreePool (Ramdisk);
+  if (BootConfig != NULL) {
+    FreePool (BootConfig);
   }
   if (Tree != NULL) {
     FreePool (Tree);
