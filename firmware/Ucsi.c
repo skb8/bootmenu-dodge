@@ -335,7 +335,7 @@ ShowUcsiDiagnostics (VOID)
   CHAR16 Caps[80], Modes[80], Message[2][80], Flags[80], Length[80], Attachment[80], Error[80];
   CHAR16 OpenStatus[80], StateStatus[80], ReadStatus[80], WaitStatus[80], Glink[80], Pil[80], Charger[80];
   CONST CHAR16 *CONST Rows[] = {
-    L"Back", L"Open GLINK channel (wait up to 10 s)", L"Check Glink->State()",
+    L"Back", L"Open GLINK channel (driver timeout applies)", L"Check Glink->State()",
     L"Read UCSI buffer", L"Probe Glink->Read() directly", L"Initialize / reset PPM",
     L"Query capabilities", Port, L"Get connector status", L"Get error status",
     L"Set CC mode DRP", L"Set CC mode Source (Rp)", L"Set CC mode Sink (Rd)",
