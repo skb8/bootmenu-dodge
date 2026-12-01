@@ -33,12 +33,15 @@
   FdtLib
   MemoryAllocationLib
   PrintLib
+  ResetSystemLib
+  TimerLib
   UefiBootManagerLib
   UefiBootServicesTableLib
   UefiLib
   UefiRuntimeServicesTableLib
 
 [Protocols]
+  gChargerExProtocolGuid
   gEfiBlockIoProtocolGuid
   gEfiDiskIoProtocolGuid
   gEfiGraphicsOutputProtocolGuid

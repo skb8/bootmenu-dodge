@@ -156,6 +156,19 @@ SetMenuStatus (CONST CHAR16 *Format, ...)
 
 typedef enum { KeyNone, KeyUp, KeyDown, KeySelect, KeyBack } MENU_KEY;
 
+VOID
+ShowProgress (CONST CHAR16 *Title, CONST CHAR16 *CONST *Rows, UINTN Count)
+{
+  UINTN Margin = mScale * 7;
+  UINTN Visible = (mQuarter - Margin) / mLine - 1;
+  Fill (0, mQuarter, BLACK);
+  Text (Margin, Margin, Title, mAmber, mScale);
+  for (UINTN Row = 0; Row < MIN (Count, Visible); ++Row) {
+    Text (Margin, Margin + (Row + 1) * mLine, Rows[Row], WHITE, mScale);
+  }
+  Flush (0, mQuarter);
+}
+
 STATIC MENU_KEY
 ReadKey (VOID)
 {

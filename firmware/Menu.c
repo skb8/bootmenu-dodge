@@ -5,6 +5,7 @@
 #include <Library/DeviceBootManagerLib.h>
 #include <Library/PlatformBootManagerLib.h>
 #include <Library/PrintLib.h>
+#include <Library/ResetSystemLib.h>
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
@@ -12,10 +13,20 @@
 #include <Guid/EventGroup.h>
 #include <Protocol/EFIPmicPon.h>
 
+STATIC VOID
+FastbootProgress (CONST CHAR16 *Stage, EFI_STATUS Status)
+{
+  CHAR16 Result[80];
+  UnicodeSPrint (Result, sizeof Result, L"Previous operation: %r", Status);
+  CONST CHAR16 *CONST Rows[] = { Stage, Result };
+  ShowProgress (L"Reboot to fastboot", Rows, ARRAY_SIZE (Rows));
+}
+
 STATIC EFI_STATUS
 RebootToFastboot (VOID)
 {
   EFI_QCOM_PMIC_PON_PROTOCOL *Pon;
+  FastbootProgress (L"Locating PMIC PON protocol", EFI_NOT_STARTED);
   EFI_STATUS Status = gBS->LocateProtocol (&gQcomPmicPonProtocolGuid, NULL, (VOID **)&Pon);
   if (EFI_ERROR (Status)) {
     return Status;
@@ -28,21 +39,29 @@ RebootToFastboot (VOID)
   CONST UINT8 ReasonMask = 0xFE;
   CONST UINT8 BootloaderReason = 0x02 << 1;
   UINT8 Previous;
+  FastbootProgress (L"Reading previous restart reason", EFI_SUCCESS);
   Status = Pon->GetSpareReg (0, EFI_PM_PON_SOFT_SPARE, &Previous);
   if (EFI_ERROR (Status)) {
     return Status;
   }
+  FastbootProgress (L"Writing bootloader restart reason", Status);
   Status = Pon->SetSpareReg (0, EFI_PM_PON_SOFT_SPARE, BootloaderReason, ReasonMask);
   if (!EFI_ERROR (Status)) {
     UINT8 Readback;
+    FastbootProgress (L"Verifying bootloader restart reason", Status);
     Status = Pon->GetSpareReg (0, EFI_PM_PON_SOFT_SPARE, &Readback);
     if (!EFI_ERROR (Status)) {
       if ((Readback & ReasonMask) == BootloaderReason) {
-        gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+        // Avoid the USB reset callbacks during an immediate bootloader restart.
+        FastbootProgress (L"Requesting PSCI warm reset", EFI_SUCCESS);
+        ResetWarm ();
+        FastbootProgress (L"Warm reset returned; requesting cold reset", EFI_DEVICE_ERROR);
+        ResetCold ();
       }
       Status = EFI_DEVICE_ERROR;
     }
   }
+  FastbootProgress (L"Reset failed; restoring previous reason", Status);
   EFI_STATUS RestoreStatus = Pon->SetSpareReg (0, EFI_PM_PON_SOFT_SPARE, Previous, ReasonMask);
   return EFI_ERROR (RestoreStatus) ? RestoreStatus : Status;
 }
